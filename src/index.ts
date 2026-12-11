@@ -1,3 +1,5 @@
+import "./instrument.ts";
+
 import { Client, GatewayIntentBits } from "discord.js";
 import { env } from "@/env";
 import { register as registerTracking } from "@/track";

@@ -3,7 +3,12 @@
     "module": "src/index.ts",
     "type": "module",
     "private": true,
+    "engines": {
+        "bun": ">=1.3.14"
+    },
     "scripts": {
+        "build": "bun run build.ts",
+        "start": "bun run -b dist/index.js",
         "dev": "bun run -b src/index.ts",
         "fmt": "prettier --write .",
         "db:generate": "drizzle-kit generate"
@@ -16,6 +21,7 @@
         "typescript": "^5"
     },
     "dependencies": {
+        "@sentry/bun": "^11.27.0",
         "discord.js": "^14.25.1",
         "drizzle-orm": "^0.45.1",
         "tokenizr": "^2.1.1",
