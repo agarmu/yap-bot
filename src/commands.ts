@@ -7,11 +7,8 @@ import {
     InteractionContextType,
     MessageFlags,
     messageLink,
-    MessagePayload,
-    PermissionFlagsBits,
     SlashCommandBuilder,
     type Client,
-    type InteractionReplyOptions,
     type SlashCommandOptionsOnlyBuilder,
 } from "discord.js";
 import { handleImport } from "./import";
@@ -100,124 +97,123 @@ export async function register(client: Client<true>) {
     await client.application.commands.set(definitions);
     console.log("Registered commands globally");
 
-    // Handle slash commands
     client.on(Events.InteractionCreate, async (interaction) => {
-        if (!interaction.isChatInputCommand()) return;
-
-        const dispatcher: Record<string, SlashCommandHandler> =
-            Object.fromEntries(
-                slashCommands.map(({ definition, handler }) => [
-                    definition.name,
-                    handler,
-                ]),
-            );
-
-        const handler = dispatcher[interaction.commandName];
-        if (!handler) {
-            await interaction.reply({
-                content: "⚠️ Error: unknown command",
-                flags: MessageFlags.Ephemeral,
-            });
+        if (!(
+            interaction.isChatInputCommand() ||
+            interaction.isContextMenuCommand()
+        ))
             return;
-        }
-        await handler(interaction);
-    });
 
-    // Handle context menu commands
-    client.on(Events.InteractionCreate, async (interaction) => {
-        if (!interaction.isContextMenuCommand()) return;
-
-        const dispatcher: Record<string, ContextMenuCommandHandler> =
-            Object.fromEntries(
-                contextMenuCommands.map(({ definition, handler }) => [
-                    definition.name,
-                    handler,
-                ]),
-            );
-
-        const handler = dispatcher[interaction.commandName];
-        if (!handler) {
-            await interaction.reply({
-                content: "⚠️ Error: unknown command",
-                flags: MessageFlags.Ephemeral,
+        try {
+            if (interaction.isChatInputCommand()) {
+                const command = slashCommands.find(
+                    ({ definition }) =>
+                        definition.name === interaction.commandName,
+                );
+                if (!command) throw new Error("unknown command");
+                await command.handler(interaction);
+            } else {
+                const command = contextMenuCommands.find(
+                    ({ definition }) =>
+                        definition.name === interaction.commandName,
+                );
+                if (!command) throw new Error("unknown command");
+                await command.handler(interaction);
+            }
+        } catch (error) {
+            // Avoid logging DiscordAPIError objects; they include interaction tokens.
+            const message =
+                error instanceof Error ? error.message : String(error);
+            const code =
+                error && typeof error === "object" && "code" in error
+                    ? error.code
+                    : undefined;
+            console.error("Command failed", {
+                command: interaction.commandName,
+                interactionId: interaction.id,
+                message,
+                code,
             });
-            return;
+
+            const content = `⚠️ Error: ${message}`.slice(0, 2000);
+            try {
+                if (interaction.deferred && !interaction.replied) {
+                    await interaction.editReply({
+                        content,
+                        allowedMentions: { parse: [] },
+                    });
+                } else if (interaction.replied) {
+                    await interaction.followUp({
+                        content,
+                        flags: MessageFlags.Ephemeral,
+                        allowedMentions: { parse: [] },
+                    });
+                } else {
+                    await interaction.reply({
+                        content,
+                        flags: MessageFlags.Ephemeral,
+                        allowedMentions: { parse: [] },
+                    });
+                }
+            } catch (responseError) {
+                console.error("Failed to send command error response", {
+                    command: interaction.commandName,
+                    interactionId: interaction.id,
+                    message:
+                        responseError instanceof Error
+                            ? responseError.message
+                            : String(responseError),
+                });
+            }
         }
-        await handler(interaction);
     });
 }
 
 async function handleImitateCommand(interaction: ChatInputCommandInteraction) {
     console.debug("/imitate triggered", { user: interaction.user.id });
-    try {
-        const user = interaction.options.getUser("user");
-        const channel = interaction.options.getChannel("channel");
-        const prefix = interaction.options.getString("prompt") ?? "";
-        const generated = await generateSentence(
-            prefix,
-            interaction.guildId!,
-            user?.id,
-            channel?.id,
-        );
-        const response = await interaction.reply({
-            content: generated.sentence,
-            allowedMentions: { parse: [] },
-            withResponse: true,
-        });
-        logCitations(response.resource!.message!.id, generated.citedMessages);
-    } catch (error) {
-        await interaction.reply({
-            content: `⚠️ Error: ${error instanceof Error ? error.message : error}`,
-            flags: MessageFlags.Ephemeral,
-        });
-    }
+    await interaction.deferReply();
+    const user = interaction.options.getUser("user");
+    const channel = interaction.options.getChannel("channel");
+    const prefix = interaction.options.getString("prompt") ?? "";
+    const generated = await generateSentence(
+        prefix,
+        interaction.guildId!,
+        user?.id,
+        channel?.id,
+    );
+    const response = await interaction.editReply({
+        content: generated.sentence,
+        allowedMentions: { parse: [] },
+    });
+    logCitations(response.id, generated.citedMessages);
 }
 
 async function handleOptOutCommand(interaction: ChatInputCommandInteraction) {
-    try {
-        const result = await db
-            .update(usersTable)
-            .set({ optedOut: not(usersTable.optedOut) })
-            .where(eq(usersTable.userId, interaction.user.id))
-            .returning({ optedOut: usersTable.optedOut });
-        const newValue = result[0]?.optedOut;
-        if (newValue === undefined) {
-            throw new Error("No rows updated");
-        }
-        console.log("User change opt-in status", {
-            userId: interaction.user.id,
-            optedOut: newValue,
-        });
-        await interaction.reply({
-            content: `You are now opted ${newValue ? "out" : "in"}.`,
-            flags: MessageFlags.Ephemeral,
-        });
-    } catch (error) {
-        await interaction.reply({
-            content: `⚠️ Error: ${error instanceof Error ? error.message : error}`,
-            flags: MessageFlags.Ephemeral,
-        });
+    const result = await db
+        .update(usersTable)
+        .set({ optedOut: not(usersTable.optedOut) })
+        .where(eq(usersTable.userId, interaction.user.id))
+        .returning({ optedOut: usersTable.optedOut });
+    const newValue = result[0]?.optedOut;
+    if (newValue === undefined) {
+        throw new Error("No rows updated");
     }
+    console.log("User change opt-in status", {
+        userId: interaction.user.id,
+        optedOut: newValue,
+    });
+    await interaction.reply({
+        content: `You are now opted ${newValue ? "out" : "in"}.`,
+        flags: MessageFlags.Ephemeral,
+    });
 }
 
 async function handleImportHistoryCommand(
     interaction: ChatInputCommandInteraction,
 ) {
-    try {
-        const channel = interaction.options.getChannel("channel");
-        const resume = interaction.options.getBoolean("resume") ?? true;
-        await handleImport(interaction, channel?.id ?? null, resume);
-    } catch (error) {
-        const content: InteractionReplyOptions = {
-            content: `⚠️ Error: ${error instanceof Error ? error.message : error}`,
-            flags: [MessageFlags.Ephemeral],
-        };
-        if (interaction.replied) {
-            await interaction.followUp(content);
-        } else {
-            await interaction.reply(content);
-        }
-    }
+    const channel = interaction.options.getChannel("channel");
+    const resume = interaction.options.getBoolean("resume") ?? true;
+    await handleImport(interaction, channel?.id ?? null, resume);
 }
 
 const MAX_CITATIONS = 100;
@@ -232,27 +228,20 @@ function logCitations(messageId: string, citedMessages: CitedMessage[]) {
 }
 
 async function handleCiteCommand(interaction: ContextMenuCommandInteraction) {
-    try {
-        if (!interaction.isMessageContextMenuCommand())
-            throw new Error("borken :(");
-        if (interaction.targetMessage.author.id !== interaction.client.user.id)
-            throw new Error("I can only site messages sent by me");
-        const messageId = interaction.targetMessage.id;
-        const citation = citations.get(messageId);
-        if (citation === undefined) throw new Error("Message is too old");
-        const list = citation
-            .map(
-                ({ guildId, channelId, messageId, token }) =>
-                    `- ${token}: ${messageLink(channelId, messageId, guildId)}`,
-            )
-            .join("\n");
-        await interaction.reply({
-            content: `Cited ${citation.length} messages:\n${list}`,
-        });
-    } catch (error) {
-        await interaction.reply({
-            content: `⚠️ Error: ${error instanceof Error ? error.message : error}`,
-            flags: MessageFlags.Ephemeral,
-        });
-    }
+    if (!interaction.isMessageContextMenuCommand())
+        throw new Error("borken :(");
+    if (interaction.targetMessage.author.id !== interaction.client.user.id)
+        throw new Error("I can only site messages sent by me");
+    const messageId = interaction.targetMessage.id;
+    const citation = citations.get(messageId);
+    if (citation === undefined) throw new Error("Message is too old");
+    const list = citation
+        .map(
+            ({ guildId, channelId, messageId, token }) =>
+                `- ${token}: ${messageLink(channelId, messageId, guildId)}`,
+        )
+        .join("\n");
+    await interaction.reply({
+        content: `Cited ${citation.length} messages:\n${list}`,
+    });
 }
