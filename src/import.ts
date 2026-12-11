@@ -1,3 +1,4 @@
+import { traceQuery } from "@/db/trace";
 import {
     type ChatInputCommandInteraction,
     ChannelType,
@@ -105,10 +106,12 @@ async function importChannelMessages(
 ): Promise<void> {
     let oldestMessageId: string | undefined = undefined;
     if (resume) {
-        const dbResult = await db
-            .select({ id: min(messagesTable.messageId) })
-            .from(messagesTable)
-            .where(eq(messagesTable.channelId, channel.id));
+        const dbResult = await traceQuery(
+            db
+                .select({ id: min(messagesTable.messageId) })
+                .from(messagesTable)
+                .where(eq(messagesTable.channelId, channel.id)),
+        );
         oldestMessageId = dbResult[0]?.id ?? undefined;
     }
 
@@ -155,10 +158,12 @@ export async function handleImport(
 
     // Register guild just in case
     const guild = interaction.guild!;
-    await db
-        .insert(guildsTable)
-        .values({ guildId: guild.id })
-        .onConflictDoNothing();
+    await traceQuery(
+        db
+            .insert(guildsTable)
+            .values({ guildId: guild.id })
+            .onConflictDoNothing(),
+    );
 
     // Create Cancel button
     const cancelButton = new ButtonBuilder()
@@ -403,10 +408,12 @@ async function processBatch(
     const messageIds = messages.map((m) => m.id);
 
     // Get list of existing messages to avoid duplicates
-    const existingRows = await db
-        .select({ messageId: messagesTable.messageId })
-        .from(messagesTable)
-        .where(inArray(messagesTable.messageId, messageIds));
+    const existingRows = await traceQuery(
+        db
+            .select({ messageId: messagesTable.messageId })
+            .from(messagesTable)
+            .where(inArray(messagesTable.messageId, messageIds)),
+    );
     const existingIds = new Set(existingRows.map((r) => r.messageId));
 
     const newMessages = messages.filter((m) => !existingIds.has(m.id));
@@ -430,10 +437,12 @@ async function processBatch(
     await db.transaction(async (tx) => {
         // Insert users
         if (uniqueUsers.size > 0) {
-            await tx
-                .insert(usersTable)
-                .values(Array.from(uniqueUsers.values()))
-                .onConflictDoNothing();
+            await traceQuery(
+                tx
+                    .insert(usersTable)
+                    .values(Array.from(uniqueUsers.values()))
+                    .onConflictDoNothing(),
+            );
         }
 
         // Insert messages
@@ -446,10 +455,9 @@ async function processBatch(
             content: msg.content,
         }));
 
-        await tx
-            .insert(messagesTable)
-            .values(messageRows)
-            .onConflictDoNothing();
+        await traceQuery(
+            tx.insert(messagesTable).values(messageRows).onConflictDoNothing(),
+        );
 
         // Train Markov
         for (const msg of newMessages) {

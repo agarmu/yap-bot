@@ -1,3 +1,4 @@
+import { traceQuery } from "@/db/trace";
 import { type Message } from "discord.js";
 import { Tokenizr } from "tokenizr";
 import { markov4Table } from "./db/schema";
@@ -62,5 +63,5 @@ export async function addMessageToMarkov4(
         word4: prefix[3],
         word5: null,
     });
-    await (transaction ?? db).insert(markov4Table).values(rows);
+    await traceQuery((transaction ?? db).insert(markov4Table).values(rows));
 }

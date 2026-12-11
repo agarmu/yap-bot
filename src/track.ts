@@ -1,3 +1,4 @@
+import { traceQuery } from "@/db/trace";
 import {
     Events,
     PermissionFlagsBits,
@@ -28,14 +29,16 @@ async function isPublicChannel(channel: GuildBasedChannel): Promise<boolean> {
 export async function register(client: Client<true>) {
     // Insert existing guilds into the database
     if (client.guilds.cache.size > 0) {
-        await db
-            .insert(guildsTable)
-            .values(
-                client.guilds.cache.map((guild) => ({
-                    guildId: guild.id,
-                })),
-            )
-            .onConflictDoNothing();
+        await traceQuery(
+            db
+                .insert(guildsTable)
+                .values(
+                    client.guilds.cache.map((guild) => ({
+                        guildId: guild.id,
+                    })),
+                )
+                .onConflictDoNothing(),
+        );
         console.log("Guilds added/updated");
     }
 
@@ -46,42 +49,48 @@ export async function register(client: Client<true>) {
         ),
     ).then((lists) => lists.flat().map((member) => member.user));
     if (allUsers.length > 0) {
-        await db
-            .insert(usersTable)
-            .values(
-                allUsers.map(
-                    (user) =>
-                        ({
-                            userId: user.id,
-                            username: user.username,
-                            isBot: user.bot,
-                        }) satisfies typeof usersTable.$inferInsert,
-                ),
-            )
-            .onConflictDoNothing();
+        await traceQuery(
+            db
+                .insert(usersTable)
+                .values(
+                    allUsers.map(
+                        (user) =>
+                            ({
+                                userId: user.id,
+                                username: user.username,
+                                isBot: user.bot,
+                            }) satisfies typeof usersTable.$inferInsert,
+                    ),
+                )
+                .onConflictDoNothing(),
+        );
         console.log("Guild users added/updated");
     }
 
     // Track new guilds joined
     client.on(Events.GuildCreate, async (guild) => {
-        await db
-            .insert(guildsTable)
-            .values({ guildId: guild.id })
-            .onConflictDoNothing();
+        await traceQuery(
+            db
+                .insert(guildsTable)
+                .values({ guildId: guild.id })
+                .onConflictDoNothing(),
+        );
         console.log("Guild joined, registered guild", guild.id);
 
         try {
             const members = await guild.members.fetch();
-            await db
-                .insert(usersTable)
-                .values(
-                    members.map((member) => ({
-                        userId: member.user.id,
-                        username: member.user.username,
-                        isBot: member.user.bot,
-                    })),
-                )
-                .onConflictDoNothing();
+            await traceQuery(
+                db
+                    .insert(usersTable)
+                    .values(
+                        members.map((member) => ({
+                            userId: member.user.id,
+                            username: member.user.username,
+                            isBot: member.user.bot,
+                        })),
+                    )
+                    .onConflictDoNothing(),
+            );
             console.log(
                 `Fetched and registered ${members.size} users from new guild ${guild.id}`,
             );
@@ -100,7 +109,9 @@ export async function register(client: Client<true>) {
             username: member.user.username,
             isBot: member.user.bot,
         };
-        await db.insert(usersTable).values(user).onConflictDoNothing();
+        await traceQuery(
+            db.insert(usersTable).values(user).onConflictDoNothing(),
+        );
         console.log("Guild user added", user);
     });
 
@@ -108,10 +119,12 @@ export async function register(client: Client<true>) {
     client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
         if (oldMember.id !== newMember.id)
             throw new Error("Expected old and new member to have same ID");
-        await db
-            .update(usersTable)
-            .set({ username: newMember.user.username })
-            .where(eq(usersTable.userId, oldMember.user.id));
+        await traceQuery(
+            db
+                .update(usersTable)
+                .set({ username: newMember.user.username })
+                .where(eq(usersTable.userId, oldMember.user.id)),
+        );
         console.log("Guild user updated", {
             userId: newMember.user.id,
             oldUsername: oldMember.user.username,
@@ -137,7 +150,7 @@ export async function register(client: Client<true>) {
             timestamp: message.createdAt.toISOString(),
             content: message.content,
         };
-        await db.insert(messagesTable).values(messageRow);
+        await traceQuery(db.insert(messagesTable).values(messageRow));
         console.log("Message created", messageRow);
         await addMessageToMarkov4(message);
         console.log("Message added to Markov model", message.id);
@@ -147,30 +160,38 @@ export async function register(client: Client<true>) {
     client.on(Events.MessageUpdate, async (oldMessage, newMessage) => {
         if (oldMessage.id !== newMessage.id)
             throw new Error("Expected old and new message to have same ID");
-        await db
-            .update(messagesTable)
-            .set({ content: newMessage.content })
-            .where(eq(messagesTable.messageId, oldMessage.id));
+        await traceQuery(
+            db
+                .update(messagesTable)
+                .set({ content: newMessage.content })
+                .where(eq(messagesTable.messageId, oldMessage.id)),
+        );
         console.log("Message updated", {
             messageId: newMessage.id,
             oldContent: oldMessage.content,
             newContent: newMessage.content,
         });
         // Delete and re-add message to Markov model
-        await db
-            .delete(markov4Table)
-            .where(eq(markov4Table.messageId, oldMessage.id));
+        await traceQuery(
+            db
+                .delete(markov4Table)
+                .where(eq(markov4Table.messageId, oldMessage.id)),
+        );
         await addMessageToMarkov4(newMessage);
     });
 
     // Delete deleted messages
     client.on(Events.MessageDelete, async (message) => {
-        await db
-            .delete(markov4Table)
-            .where(eq(markov4Table.messageId, message.id));
-        await db
-            .delete(messagesTable)
-            .where(eq(messagesTable.messageId, message.id));
+        await traceQuery(
+            db
+                .delete(markov4Table)
+                .where(eq(markov4Table.messageId, message.id)),
+        );
+        await traceQuery(
+            db
+                .delete(messagesTable)
+                .where(eq(messagesTable.messageId, message.id)),
+        );
         console.log("Message deleted", { messsageId: message.id });
     });
 

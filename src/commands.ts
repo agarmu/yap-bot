@@ -1,3 +1,4 @@
+import { traceQuery } from "@/db/trace";
 import {
     ApplicationCommandType,
     ChatInputCommandInteraction,
@@ -189,11 +190,13 @@ async function handleImitateCommand(interaction: ChatInputCommandInteraction) {
 }
 
 async function handleOptOutCommand(interaction: ChatInputCommandInteraction) {
-    const result = await db
-        .update(usersTable)
-        .set({ optedOut: not(usersTable.optedOut) })
-        .where(eq(usersTable.userId, interaction.user.id))
-        .returning({ optedOut: usersTable.optedOut });
+    const result = await traceQuery(
+        db
+            .update(usersTable)
+            .set({ optedOut: not(usersTable.optedOut) })
+            .where(eq(usersTable.userId, interaction.user.id))
+            .returning({ optedOut: usersTable.optedOut }),
+    );
     const newValue = result[0]?.optedOut;
     if (newValue === undefined) {
         throw new Error("No rows updated");
