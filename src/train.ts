@@ -1,7 +1,7 @@
 import { traceQuery } from "@/db/trace";
 import { type Message } from "discord.js";
 import { Tokenizr } from "tokenizr";
-import { markov4Table } from "./db/schema";
+import { markov4PrefixTable, markov4Table } from "./db/schema";
 import { db } from "./db";
 import type { SQLiteBunTransaction } from "drizzle-orm/bun-sqlite";
 
@@ -34,6 +34,50 @@ export function* tokenize(message: string) {
     }
 }
 
+async function getOrCreatePrefixId(
+    word1: string | null,
+    word2: string | null,
+    word3: string | null,
+    word4: string | null,
+    transaction?: Parameters<Parameters<typeof db.transaction>[0]>[0],
+): Promise<number> {
+    const result = await traceQuery(
+        (transaction ?? db)
+            .insert(markov4PrefixTable)
+            .values({ word1, word2, word3, word4 })
+            .onConflictDoUpdate({
+                target: [
+                    markov4PrefixTable.word1,
+                    markov4PrefixTable.word2,
+                    markov4PrefixTable.word3,
+                    markov4PrefixTable.word4,
+                ],
+                set: { prefixId: markov4PrefixTable.prefixId },
+            })
+            .returning({ prefixId: markov4PrefixTable.prefixId }),
+    );
+    if (result.length !== 1)
+        throw new Error("Expected one matching prefix row");
+    return result[0]!.prefixId;
+}
+
+async function insertMarkovRow(
+    messageId: string,
+    word5: string | null,
+    prefixId: number,
+    nextPrefixId: number | null,
+    transaction?: Parameters<Parameters<typeof db.transaction>[0]>[0],
+) {
+    await traceQuery(
+        (transaction ?? db).insert(markov4Table).values({
+            messageId,
+            word5,
+            prefixId,
+            nextPrefixId,
+        }),
+    );
+}
+
 export async function addMessageToMarkov4(
     message: Message,
     transaction?: Parameters<Parameters<typeof db.transaction>[0]>[0],
@@ -42,26 +86,28 @@ export async function addMessageToMarkov4(
         return;
     }
     const prefix: (string | null)[] = [null, null, null, null];
-    const rows: (typeof markov4Table.$inferInsert)[] = [];
     for (const token of tokenize(message.content)) {
-        rows.push({
-            messageId: message.id,
-            word1: prefix[0],
-            word2: prefix[1],
-            word3: prefix[2],
-            word4: prefix[3],
-            word5: token,
-        });
+        const prefixId = await getOrCreatePrefixId(
+            prefix[0]!,
+            prefix[1]!,
+            prefix[2]!,
+            prefix[3]!,
+        );
+        const nextPrefixId = await getOrCreatePrefixId(
+            prefix[1]!,
+            prefix[2]!,
+            prefix[3]!,
+            token,
+        );
+        await insertMarkovRow(message.id, token, prefixId, nextPrefixId);
         prefix.shift();
         prefix.push(token);
     }
-    rows.push({
-        messageId: message.id,
-        word1: prefix[0],
-        word2: prefix[1],
-        word3: prefix[2],
-        word4: prefix[3],
-        word5: null,
-    });
-    await traceQuery((transaction ?? db).insert(markov4Table).values(rows));
+    const prefixId = await getOrCreatePrefixId(
+        prefix[0]!,
+        prefix[1]!,
+        prefix[2]!,
+        prefix[3]!,
+    );
+    await insertMarkovRow(message.id, null, prefixId, null);
 }

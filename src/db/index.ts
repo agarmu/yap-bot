@@ -3,10 +3,12 @@ import { env } from "@/env";
 import { Database } from "bun:sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { sql } from "drizzle-orm";
+import * as Sentry from "@sentry/bun";
 
 export const db = drizzle(
     new Database(env.DB_FILENAME, { safeIntegers: true }),
 );
+db.run(sql`PRAGMA journal_mode=WAL`);
 migrate(db, { migrationsFolder: "./drizzle" });
 
 // Check all tables on startup, including indexes created by migrations.
@@ -17,6 +19,7 @@ function optimize() {
     try {
         db.run(sql`PRAGMA optimize`);
     } catch (error) {
+        Sentry.captureException(error);
         console.error("Failed to optimize SQLite database", error);
     }
 }

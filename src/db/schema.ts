@@ -5,6 +5,8 @@ import {
     index,
     integer,
     sqliteView,
+    unique,
+    uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import { discordId } from "./discord-id";
 
@@ -36,23 +38,41 @@ export const messagesTable = sqliteTable(
     ],
 );
 
-export const markov4Table = sqliteTable(
-    "markov4",
+export const markov4PrefixTable = sqliteTable(
+    "markov4_prefix",
     {
-        messageId: discordId().references(() => messagesTable.messageId),
+        prefixId: integer().primaryKey(),
         word1: text(),
         word2: text(),
         word3: text(),
         word4: text(),
-        word5: text(),
     },
     (table) => [
-        index("markov4_messageId_idx").on(table.messageId),
-        index("markov4_prefix_idx").on(
+        uniqueIndex("idx_markov4_prefix_prefix").on(
             table.word1,
             table.word2,
             table.word3,
             table.word4,
+        ),
+    ],
+);
+
+export const markov4Table = sqliteTable(
+    "markov4",
+    {
+        messageId: discordId()
+            .notNull()
+            .references(() => messagesTable.messageId),
+        prefixId: integer()
+            .notNull()
+            .references(() => markov4PrefixTable.prefixId),
+        nextPrefixId: integer().references(() => markov4PrefixTable.prefixId),
+        word5: text(),
+    },
+    (table) => [
+        index("markov4_prefix_idx_covering_messageId").on(
+            table.prefixId,
+            table.messageId,
         ),
     ],
 );

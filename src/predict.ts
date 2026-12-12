@@ -1,8 +1,8 @@
 import * as Sentry from "@sentry/bun";
 import { traceQuery } from "@/db/trace";
-import { and, count, eq, sql } from "drizzle-orm";
+import { and, count, eq, min, sql } from "drizzle-orm";
 import { db } from "./db";
-import { markov4Table, messagesView } from "./db/schema";
+import { markov4PrefixTable, markov4Table, messagesView } from "./db/schema";
 import { tokenize } from "./train";
 
 export class CannotExtrapolate extends Error {
@@ -37,41 +37,31 @@ export async function generateSentence(
             const citedMessages: CitedMessage[] = [];
             let isFirstToken = true;
             await db.transaction(async (tx) => {
-                while (true) {
-                    const filter = and(
-                        sql`${markov4Table.word1} IS ${tokens.at(-4) ?? null}`,
-                        sql`${markov4Table.word2} IS ${tokens.at(-3) ?? null}`,
-                        sql`${markov4Table.word3} IS ${tokens.at(-2) ?? null}`,
-                        sql`${markov4Table.word4} IS ${tokens.at(-1) ?? null}`,
-                        channelId
-                            ? eq(messagesView.channelId, channelId)
-                            : eq(messagesView.guildId, guildId),
-                        authorId
-                            ? eq(messagesView.userId, authorId)
-                            : undefined,
-                    );
-                    const countResult = await traceQuery(
-                        tx
-                            .select({ count: count() })
-                            .from(markov4Table)
-                            .innerJoin(
-                                messagesView,
-                                eq(
-                                    markov4Table.messageId,
-                                    messagesView.messageId,
-                                ),
-                            )
-                            .where(filter),
-                    );
-                    const nRows = countResult[0]!.count;
-                    const offset = Math.floor(Math.random() * nRows);
+                const prefixResult = await traceQuery(
+                    tx
+                        .select({ prefixId: markov4PrefixTable.prefixId })
+                        .from(markov4PrefixTable)
+                        .where(
+                            and(
+                                sql`${markov4PrefixTable.word1} IS ${tokens.at(-4) ?? null}`,
+                                sql`${markov4PrefixTable.word2} IS ${tokens.at(-3) ?? null}`,
+                                sql`${markov4PrefixTable.word3} IS ${tokens.at(-2) ?? null}`,
+                                sql`${markov4PrefixTable.word4} IS ${tokens.at(-1) ?? null}`,
+                            ),
+                        ),
+                );
+                console.log({ prefixResult });
+                let prefixId: number | null = prefixResult[0]?.prefixId ?? null;
+                while (prefixId !== null) {
                     const tokenResult = await traceQuery(
                         tx
                             .select({
+                                key: min(sql`RANDOM()`),
                                 word5: markov4Table.word5,
                                 messageId: messagesView.messageId,
                                 channelId: messagesView.channelId,
                                 guildId: messagesView.guildId,
+                                nextPrefixId: markov4Table.nextPrefixId,
                             })
                             .from(markov4Table)
                             .innerJoin(
@@ -81,10 +71,19 @@ export async function generateSentence(
                                     messagesView.messageId,
                                 ),
                             )
-                            .where(filter)
-                            .offset(offset)
-                            .limit(1),
+                            .where(
+                                and(
+                                    eq(markov4Table.prefixId, prefixId),
+                                    channelId
+                                        ? eq(messagesView.channelId, channelId)
+                                        : eq(messagesView.guildId, guildId),
+                                    authorId
+                                        ? eq(messagesView.userId, authorId)
+                                        : undefined,
+                                ),
+                            ),
                     );
+                    console.log({ tokenResult });
                     const token = tokenResult[0]?.word5 ?? null;
                     if (token === null) break;
                     isFirstToken = false;
@@ -112,6 +111,7 @@ export async function generateSentence(
                     if (tokens.length > 1000) {
                         throw new Error("runaway message");
                     }
+                    prefixId = tokenResult[0]?.nextPrefixId ?? null;
                 }
             });
             if (isFirstToken) {
