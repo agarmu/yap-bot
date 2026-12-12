@@ -75,10 +75,10 @@ export async function generateSentence(
                                 and(
                                     eq(markov4Table.prefixId, prefixId),
                                     channelId
-                                        ? eq(messagesTable.channelId, channelId)
-                                        : eq(messagesTable.guildId, guildId),
+                                        ? eq(markov4Table.channelId, channelId)
+                                        : eq(markov4Table.guildId, guildId),
                                     authorId
-                                        ? eq(messagesTable.userId, authorId)
+                                        ? eq(markov4Table.userId, authorId)
                                         : undefined,
                                 ),
                             ),
