@@ -1,9 +1,12 @@
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { env } from "@/env";
+import { Database } from "bun:sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { sql } from "drizzle-orm";
 
-export const db = drizzle(env.DB_FILENAME);
+export const db = drizzle(
+    new Database(env.DB_FILENAME, { safeIntegers: true }),
+);
 migrate(db, { migrationsFolder: "./drizzle" });
 
 // Check all tables on startup, including indexes created by migrations.

@@ -89,14 +89,15 @@ export async function generateSentence(
                     if (token === null) break;
                     isFirstToken = false;
                     tokens.push(token);
-                    const citation: CitedMessage | undefined = tokenResult[0]
-                        ? {
-                              token,
-                              messageId: tokenResult[0].messageId,
-                              guildId: tokenResult[0].guildId,
-                              channelId: tokenResult[0].channelId,
-                          }
-                        : undefined;
+                    const citation: CitedMessage | undefined =
+                        tokenResult[0]?.guildId != null
+                            ? {
+                                  token,
+                                  messageId: tokenResult[0].messageId,
+                                  guildId: tokenResult[0].guildId,
+                                  channelId: tokenResult[0].channelId,
+                              }
+                            : undefined;
                     if (citation && token.trim() !== "") {
                         const lastCitation = citedMessages.at(-1);
                         if (

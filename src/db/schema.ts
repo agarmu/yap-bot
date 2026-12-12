@@ -6,13 +6,14 @@ import {
     integer,
     sqliteView,
 } from "drizzle-orm/sqlite-core";
+import { discordId } from "./discord-id";
 
 export const guildsTable = sqliteTable("guilds", {
-    guildId: text().primaryKey(),
+    guildId: discordId().primaryKey(),
 });
 
 export const usersTable = sqliteTable("users", {
-    userId: text().primaryKey(),
+    userId: discordId().primaryKey(),
     username: text().notNull(),
     optedOut: integer({ mode: "boolean" }).default(false).notNull(),
     isBot: integer({ mode: "boolean" }).default(false).notNull(),
@@ -21,14 +22,10 @@ export const usersTable = sqliteTable("users", {
 export const messagesTable = sqliteTable(
     "messages",
     {
-        messageId: text().primaryKey(),
-        userId: text()
-            .notNull()
-            .references(() => usersTable.userId),
-        guildId: text()
-            .notNull()
-            .references(() => guildsTable.guildId),
-        channelId: text().notNull(),
+        messageId: discordId().primaryKey(),
+        userId: discordId().references(() => usersTable.userId),
+        guildId: discordId().references(() => guildsTable.guildId),
+        channelId: discordId().notNull(),
         timestamp: text().notNull(),
         content: text().notNull(),
     },
@@ -42,7 +39,7 @@ export const messagesTable = sqliteTable(
 export const markov4Table = sqliteTable(
     "markov4",
     {
-        messageId: text().references(() => messagesTable.messageId),
+        messageId: discordId().references(() => messagesTable.messageId),
         word1: text(),
         word2: text(),
         word3: text(),
