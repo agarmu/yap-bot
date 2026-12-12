@@ -2,7 +2,7 @@ import * as Sentry from "@sentry/bun";
 import { traceQuery } from "@/db/trace";
 import { and, count, eq, min, sql } from "drizzle-orm";
 import { db } from "./db";
-import { markov4PrefixTable, markov4Table, messagesView } from "./db/schema";
+import { markov4PrefixTable, markov4Table, messagesTable } from "./db/schema";
 import { tokenize } from "./train";
 
 export class CannotExtrapolate extends Error {
@@ -58,27 +58,27 @@ export async function generateSentence(
                             .select({
                                 key: min(sql`RANDOM()`),
                                 word5: markov4Table.word5,
-                                messageId: messagesView.messageId,
-                                channelId: messagesView.channelId,
-                                guildId: messagesView.guildId,
+                                messageId: messagesTable.messageId,
+                                channelId: messagesTable.channelId,
+                                guildId: messagesTable.guildId,
                                 nextPrefixId: markov4Table.nextPrefixId,
                             })
                             .from(markov4Table)
                             .innerJoin(
-                                messagesView,
+                                messagesTable,
                                 eq(
                                     markov4Table.messageId,
-                                    messagesView.messageId,
+                                    messagesTable.messageId,
                                 ),
                             )
                             .where(
                                 and(
                                     eq(markov4Table.prefixId, prefixId),
                                     channelId
-                                        ? eq(messagesView.channelId, channelId)
-                                        : eq(messagesView.guildId, guildId),
+                                        ? eq(messagesTable.channelId, channelId)
+                                        : eq(messagesTable.guildId, guildId),
                                     authorId
-                                        ? eq(messagesView.userId, authorId)
+                                        ? eq(messagesTable.userId, authorId)
                                         : undefined,
                                 ),
                             ),

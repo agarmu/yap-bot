@@ -1,9 +1,9 @@
 import { traceQuery } from "@/db/trace";
 import { type Message } from "discord.js";
 import { Tokenizr } from "tokenizr";
-import { markov4PrefixTable, markov4Table } from "./db/schema";
+import { markov4PrefixTable, markov4Table, usersTable } from "./db/schema";
 import { db } from "./db";
-import type { SQLiteBunTransaction } from "drizzle-orm/bun-sqlite";
+import { eq } from "drizzle-orm";
 
 enum Tokens {
     Space = "space",
@@ -85,6 +85,14 @@ export async function addMessageToMarkov4(
     if (message.author.bot || message.content.trim().length === 0) {
         return;
     }
+    const user = await traceQuery(
+        (transaction ?? db)
+            .select({ optedOut: usersTable.optedOut })
+            .from(usersTable)
+            .where(eq(usersTable.userId, message.author.id)),
+    );
+    if (user[0]?.optedOut) return;
+
     const prefix: (string | null)[] = [null, null, null, null];
     for (const token of tokenize(message.content)) {
         const prefixId = await getOrCreatePrefixId(

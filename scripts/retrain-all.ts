@@ -10,6 +10,7 @@ async function* getMessagesPaginated(pageSize: number) {
             .select({
                 messageId: messagesTable.messageId,
                 content: messagesTable.content,
+                userId: messagesTable.userId,
                 userIsBot: usersTable.isBot,
             })
             .from(messagesTable)
@@ -22,6 +23,7 @@ async function* getMessagesPaginated(pageSize: number) {
                 and(
                     isNull(markov4Table.messageId),
                     not(usersTable.isBot),
+                    not(usersTable.optedOut),
                     gt(sql`length(${messagesTable.content})`, 0),
                 ),
             )
@@ -41,7 +43,7 @@ async function* getMessagesPaginated(pageSize: number) {
                     {
                         id: message.messageId,
                         content: message.content,
-                        author: { bot: message.userIsBot },
+                        author: { id: message.userId, bot: message.userIsBot },
                     } as unknown as Message,
                     tx,
                 );

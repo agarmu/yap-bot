@@ -1,10 +1,8 @@
-import { eq, getTableColumns, not } from "drizzle-orm";
 import {
     sqliteTable,
     text,
     index,
     integer,
-    sqliteView,
     unique,
     uniqueIndex,
 } from "drizzle-orm/sqlite-core";
@@ -75,13 +73,4 @@ export const markov4Table = sqliteTable(
             table.messageId,
         ),
     ],
-);
-
-// Messages from users who have not opted out
-export const messagesView = sqliteView("messages_view").as((qb) =>
-    qb
-        .select(getTableColumns(messagesTable))
-        .from(messagesTable)
-        .innerJoin(usersTable, eq(messagesTable.userId, usersTable.userId))
-        .where(not(usersTable.optedOut)),
 );
