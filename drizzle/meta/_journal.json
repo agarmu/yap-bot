@@ -50,6 +50,13 @@
       "when": 1797127408698,
       "tag": "0006_markov4_scope_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797127409153,
+      "tag": "0007_backfill_markov4_scope",
+      "breakpoints": true
     }
   ]
 }
